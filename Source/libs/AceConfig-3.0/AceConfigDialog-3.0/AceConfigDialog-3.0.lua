@@ -1,13 +1,13 @@
 --- AceConfigDialog-3.0 generates AceGUI-3.0 based windows based on option tables.
 -- @class file
 -- @name AceConfigDialog-3.0
--- @release $Id: AceConfigDialog-3.0.lua 1386 2025-12-11 18:25:02Z nevcairiel $
+-- @release $Id: AceConfigDialog-3.0.lua 1429 2026-12-14 04:25:26Z funkehdude $
 
 local LibStub = LibStub
 local gui = LibStub("AceGUI-3.0")
 local reg = LibStub("AceConfigRegistry-3.0")
 
-local MAJOR, MINOR = "AceConfigDialog-3.0", 92
+local MAJOR, MINOR = "AceConfigDialog-3.0", 95
 local AceConfigDialog, oldminor = LibStub:NewLibrary(MAJOR, MINOR)
 
 if not AceConfigDialog then return end
@@ -546,12 +546,12 @@ end
 do
 	local InCombatLockdown = InCombatLockdown
 	local frame = AceConfigDialog.popup
-	if not frame or oldminor < 81 then
+	if not frame or oldminor < 93 then
 		frame = CreateFrame("Frame", nil, UIParent)
 		AceConfigDialog.popup = frame
 		frame:Hide()
 		frame:SetPoint("CENTER", UIParent, "CENTER")
-		frame:SetSize(320, 72)
+		frame:SetSize(400, 72)
 		frame:EnableMouse(true) -- Do not allow click-through on the frame
 		frame:SetFrameStrata("TOOLTIP")
 		frame:SetFrameLevel(100) -- Lots of room to draw under it
@@ -576,7 +576,7 @@ do
 		frame:SetFixedFrameLevel(true)
 
 		local text = frame:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-		text:SetSize(290, 0)
+		text:SetSize(370, 0)
 		text:SetPoint("TOP", 0, -16)
 		frame.text = text
 
@@ -608,11 +608,7 @@ local function confirmPopup(appName, rootframe, basepath, info, message, func, .
 	local frame = AceConfigDialog.popup
 	frame:Show()
 	frame.text:SetText(message)
-	-- From StaticPopup.lua
-	-- local height = 32 + text:GetHeight() + 2;
-	-- height = height + 6 + accept:GetHeight()
-	-- We add 32 + 2 + 6 + 21 (button height) == 61
-	local height = 61 + frame.text:GetHeight()
+	local height = 70 + frame.text:GetHeight()
 	frame:SetHeight(height)
 
 	frame.accept:ClearAllPoints()
@@ -1108,6 +1104,18 @@ local function sortTblAsStrings(x,y)
 	return tostring(x) < tostring(y) -- Support numbers as keys
 end
 
+local function IsOptionReadOnly(options, path)
+	local set = options.set
+	local group = options
+	for i = 1, #path do
+		group = GetSubOption(group, path[i])
+		if group.set ~= nil then
+			set = group.set
+		end
+	end
+	return set == false
+end
+
 --[[
 	options - root of the options table being fed
 	container - widget that controls will be placed in
@@ -1187,7 +1195,18 @@ local function FeedOptions(appName, options,container,rootframe,path,group,inlin
 						control:SetNumLines(tonumber(v.multiline) or 4)
 					end
 					control:SetLabel(name)
-					control:SetCallback("OnEnterPressed",ActivateControl)
+					if IsOptionReadOnly(options, path) then
+						if control.SetReadOnly then
+							control:SetReadOnly(true)
+						end
+					elseif v.setOnChange then
+						if control.DisableButton then
+							control:DisableButton(true)
+						end
+						control:SetCallback("OnTextChanged", ActivateControl)
+					else
+						control:SetCallback("OnEnterPressed",ActivateControl)
+					end
 					local text = GetOptionsMemberValue("get",v, options, path, appName)
 					if type(text) ~= "string" then
 						text = ""
@@ -1295,15 +1314,26 @@ local function FeedOptions(appName, options,container,rootframe,path,group,inlin
 
 				elseif v.type == "multiselect" then
 					local values = GetOptionsMemberValue("values", v, options, path, appName)
+					local sorting = GetOptionsMemberValue("sorting", v, options, path, appName)
 					local disabled = CheckOptionDisabled(v, options, path, appName)
+
+					if type(sorting) ~= "table" then
+						sorting = nil
+					end
 
 					local valuesort = new()
 					if values then
-						for value, text in pairs(values) do
-							tinsert(valuesort, value)
+						if sorting then
+							for _, value in ipairs(sorting) do
+								tinsert(valuesort, value)
+							end
+						else
+							for value in next, values do
+								tinsert(valuesort, value)
+							end
+							tsort(valuesort)
 						end
 					end
-					tsort(valuesort)
 
 					local controlType = v.dialogControl or v.control
 					if controlType then
@@ -1315,7 +1345,7 @@ local function FeedOptions(appName, options,container,rootframe,path,group,inlin
 					if control then
 						control:SetMultiselect(true)
 						control:SetLabel(name)
-						control:SetList(values)
+						control:SetList(values, sorting)
 						control:SetDisabled(disabled)
 						control:SetCallback("OnValueChanged",ActivateControl)
 						control:SetCallback("OnClosed", MultiControlOnClosed)
